@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>AR避難ナビ</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #000; font-family: sans-serif; overflow: hidden; height: 100dvh; }
+
+    /* カメラ映像 */
+    #camera {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    /* 全体オーバーレイ（pointer-events:none で操作を下のボタンに通す） */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    /* ─── 上部情報バー ─── */
+    #info-bar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      background: rgba(0,0,0,0.6);
+      color: white;
+      padding: 14px 16px 10px;
+      text-align: center;
+      pointer-events: none;
+    }
+    #shelter-name { font-size: 19px; font-weight: bold; letter-spacing: 0.02em; }
+    #distance-time { font-size: 14px; opacity: 0.9; margin-top: 5px; }
+
+    /* ─── 方向矢印 ─── */
+    #arrow-wrap {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    #arrow-svg {
+      width: 170px;
+      height: 170px;
+      filter: drop-shadow(0 4px 16px rgba(0,0,0,0.55));
+      transition: transform 0.25s ease;
+    }
+
+    /* ─── 案内テキスト ─── */
+    #guide-text {
+      position: fixed;
+      bottom: 110px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.65);
+      color: white;
+      padding: 8px 22px;
+      border-radius: 20px;
+      font-size: 14px;
+      font-weight: bold;
+      white-space: nowrap;
+      pointer-events: none;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    /* ─── ボタン群 ─── */
+    #bottom-bar {
+      position: fixed;
+      bottom: 24px;
+      left: 0; right: 0;
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      pointer-events: auto;
+    }
+    .bar-btn {
+      background: rgba(255,255,255,0.18);
+      border: 2px solid rgba(255,255,255,0.8);
+      color: white;
+      padding: 10px 24px;
+      border-radius: 24px;
+      font-size: 15px;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+    }
+    .bar-btn:active { background: rgba(255,255,255,0.35); }
+
+    /* ─── エラー・許可待ち画面 ─── */
+    #error-screen {
+      position: fixed;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0,0,0,0.85);
+      color: white;
+      text-align: center;
+      padding: 32px;
+      gap: 16px;
+      pointer-events: auto;
+    }
+    #error-screen h2 { font-size: 20px; }
+    #error-screen p  { font-size: 14px; opacity: 0.8; line-height: 1.7; }
+    #error-screen button {
+      padding: 10px 28px;
+      border: 2px solid white;
+      background: transparent;
+      color: white;
+      border-radius: 20px;
+      font-size: 15px;
+      cursor: pointer;
+    }
+
+    /* 到着時は緑ベース */
+    .arrived #arrow-svg circle { fill: rgba(46,125,50,0.9) !important; }
+  </style>
+</head>
+<body>
+
+  <video id="camera" autoplay playsinline muted></video>
+
+  <div id="overlay">
+    <div id="info-bar">
+      <div id="shelter-name">目的地を読み込み中...</div>
+      <div id="distance-time"></div>
+    </div>
+
+    <div id="arrow-wrap">
+      <svg id="arrow-svg" viewBox="0 0 170 170" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="85" cy="85" r="80" fill="rgba(229,57,53,0.88)" stroke="white" stroke-width="4"/>
+        <!-- 上向き矢印 -->
+        <polygon points="85,22 118,100 85,82 52,100" fill="white"/>
+        <!-- 矢印の軸 -->
+        <rect x="75" y="82" width="20" height="40" rx="4" fill="white"/>
+      </svg>
+    </div>
+
+    <div id="guide-text">コンパスとGPSを初期化中...</div>
+  </div>
+
+  <div id="bottom-bar">
+    <button class="bar-btn" onclick="location.href='index.html'">← 地図に戻る</button>
+    <button class="bar-btn" id="compass-btn" onclick="requestCompass()">🧭 コンパス許可</button>
+  </div>
+
+  <!-- カメラ・GPS未許可時のエラー画面 -->
+  <div id="error-screen">
+    <h2>⚠️ カメラへのアクセスが必要です</h2>
+    <p>ブラウザの設定でカメラと位置情報の使用を許可してください。<br>
+       許可後、ページを再読み込みしてください。</p>
+    <button onclick="location.reload()">再読み込み</button>
+    <button onclick="location.href='index.html'">地図に戻る</button>
+  </div>
+
+  <script>
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // URLパラメータから目的地を取得
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    const params  = new URLSearchParams(location.search);
+    const destLat = parseFloat(params.get('lat'));
+    const destLng = parseFloat(params.get('lng'));
+    const destName = decodeURIComponent(params.get('name') || '避難所');
+
+    document.getElementById('shelter-name').textContent = '🏫 ' + destName;
+
+    let currentLat = null, currentLng = null;
+    let compassHeading = null;
+    let arrived = false;
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // カメラ起動
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1280 } }
+    }).then(stream => {
+      document.getElementById('camera').srcObject = stream;
+    }).catch(() => {
+      document.getElementById('error-screen').style.display = 'flex';
+    });
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // GPS（継続取得）
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    if (navigator.geolocation) {
+      navigator.geolocation.watchPosition(
+        pos => {
+          currentLat = pos.coords.latitude;
+          currentLng = pos.coords.longitude;
+          updateArrow();
+        },
+        () => setGuide('GPS取得失敗。位置情報の許可を確認してください。'),
+        { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
+      );
+    } else {
+      setGuide('このブラウザはGPSに対応していません');
+    }
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // コンパス
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    function onOrientation(e) {
+      if (e.webkitCompassHeading != null) {
+        // iOS Safari
+        compassHeading = e.webkitCompassHeading;
+      } else if (e.alpha != null) {
+        // Android Chrome（絶対方位）
+        compassHeading = e.absolute ? (360 - e.alpha) % 360 : null;
+        if (compassHeading === null && e.alpha != null) {
+          // 絶対方位が取れない場合は相対値で代替（精度低）
+          compassHeading = (360 - e.alpha) % 360;
+        }
+      }
+      updateArrow();
+    }
+
+    window.addEventListener('deviceorientationabsolute', onOrientation, true);
+    window.addEventListener('deviceorientation', onOrientation, true);
+
+    // iOS13以降はユーザーアクションが必要
+    async function requestCompass() {
+      if (typeof DeviceOrientationEvent !== 'undefined' &&
+          typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm === 'granted') {
+            window.addEventListener('deviceorientation', onOrientation, true);
+            document.getElementById('compass-btn').textContent = '🧭 コンパスON';
+          }
+        } catch (e) {
+          setGuide('コンパスの許可に失敗しました');
+        }
+      } else {
+        setGuide('お使いのブラウザはコンパスに自動対応しています');
+      }
+    }
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // 矢印の計算・更新
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    function calcBearing(lat1, lng1, lat2, lng2) {
+      const dL  = (lng2 - lng1) * Math.PI / 180;
+      const la1 = lat1 * Math.PI / 180;
+      const la2 = lat2 * Math.PI / 180;
+      const y   = Math.sin(dL) * Math.cos(la2);
+      const x   = Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dL);
+      return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+    }
+
+    function calcDistM(lat1, lng1, lat2, lng2) {
+      const R    = 6371000;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLng = (lng2 - lng1) * Math.PI / 180;
+      const a    = Math.sin(dLat / 2) ** 2 +
+                   Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                   Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.asin(Math.sqrt(a));
+    }
+
+    function updateArrow() {
+      if (!currentLat || isNaN(destLat)) return;
+
+      const dist    = calcDistM(currentLat, currentLng, destLat, destLng);
+      const bearing = calcBearing(currentLat, currentLng, destLat, destLng);
+
+      // 距離・時間表示
+      const distStr = dist < 1000
+        ? `${Math.round(dist)} m`
+        : `${(dist / 1000).toFixed(1)} km`;
+      const min = Math.ceil(dist / 80);   // 徒歩80m/分
+      document.getElementById('distance-time').textContent =
+        `距離：${distStr}　／　徒歩 約${min}分`;
+
+      // 到着判定（50m以内）
+      if (dist < 50 && !arrived) {
+        arrived = true;
+        document.body.classList.add('arrived');
+        setGuide('🏫 まもなく到着です！');
+        return;
+      }
+
+      // 矢印の向きを更新
+      const arrow = document.getElementById('arrow-svg');
+      if (compassHeading !== null) {
+        const angle = (bearing - compassHeading + 360) % 360;
+        arrow.style.transform = `rotate(${angle}deg)`;
+
+        // 案内テキスト
+        if      (angle <  20 || angle > 340) setGuide('↑ そのまま直進してください');
+        else if (angle <  70)                setGuide('↗ やや右へ進んでください');
+        else if (angle < 110)                setGuide('→ 右へ曲がってください');
+        else if (angle < 160)                setGuide('↘ 大きく右へ進んでください');
+        else if (angle < 200)                setGuide('⚠️ 逆方向です。引き返してください');
+        else if (angle < 250)                setGuide('↙ 大きく左へ進んでください');
+        else if (angle < 290)                setGuide('← 左へ曲がってください');
+        else                                 setGuide('↖ やや左へ進んでください');
+      } else {
+        arrow.style.transform = 'rotate(0deg)';
+        setGuide('🧭 コンパスを初期化中... 端末を8の字に動かしてください');
+      }
+    }
+
+    function setGuide(msg) {
+      document.getElementById('guide-text').textContent = msg;
+    }
+  </script>
+</body>
+</html>

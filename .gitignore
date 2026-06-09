@@ -1,0 +1,18 @@
+# 依存パッケージ（npm install で再生成可能）
+node_modules/
+
+# ビルド成果物（npm run build で再生成可能）
+dist/
+
+# Claude Code IDE の個人設定
+.claude/
+
+# OS生成ファイル
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# エディタ設定
+.vscode/settings.json
+.idea/
+*.swp

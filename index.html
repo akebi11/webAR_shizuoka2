@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>避難経路マップ</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+    #controls {
+      padding: 8px 12px;
+      background: #1a237e;
+      color: white;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    #controls h1 { font-size: 15px; white-space: nowrap; }
+
+    #location-input {
+      flex: 1;
+      min-width: 140px;
+      padding: 7px 10px;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    .ctrl-btn {
+      padding: 7px 11px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: bold;
+      white-space: nowrap;
+    }
+    .btn-search { background: #42a5f5; color: white; }
+    .btn-gps    { background: #66bb6a; color: white; }
+    .btn-click  { background: #ffa726; color: white; }
+    .btn-click.active { background: #e65100; outline: 3px solid white; }
+    .btn-route  { background: #ff7043; color: white; }
+    .btn-ar     { background: #7b1fa2; color: white; }
+
+    #map.click-mode { cursor: crosshair; }
+
+    #travel-mode {
+      padding: 6px 8px;
+      border: none;
+      border-radius: 5px;
+      font-size: 12px;
+      cursor: pointer;
+      display: none;
+    }
+    #travel-mode.visible { display: block; }
+
+    #main { flex: 1; display: flex; overflow: hidden; }
+    #map  { flex: 1; }
+
+    #step-panel {
+      width: 300px;
+      display: none;
+      flex-direction: column;
+      border-left: 3px solid #1a237e;
+      background: #fafafa;
+      flex-shrink: 0;
+    }
+    #step-panel.visible { display: flex; }
+
+    #step-panel-header {
+      background: #1a237e;
+      color: white;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-weight: bold;
+      flex-shrink: 0;
+    }
+    #step-summary {
+      background: #e8eaf6;
+      padding: 8px 12px;
+      font-size: 12px;
+      color: #333;
+      border-bottom: 1px solid #c5cae9;
+      flex-shrink: 0;
+    }
+    #step-list { flex: 1; overflow-y: auto; }
+
+    .step-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      border-bottom: 1px solid #e0e0e0;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .step-item:hover  { background: #e3f2fd; }
+    .step-item.active { background: #bbdefb; }
+
+    .step-arrow { font-size: 20px; flex-shrink: 0; width: 28px; text-align: center; padding-top: 1px; }
+    .step-info  { flex: 1; }
+    .step-instruction { font-size: 13px; line-height: 1.5; }
+    .step-dist  { font-size: 11px; color: #777; margin-top: 2px; }
+
+    #status {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 9999;
+      background: rgba(0,0,0,0.75);
+      color: white;
+      padding: 6px 18px;
+      border-radius: 20px;
+      font-size: 13px;
+      display: none;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="controls">
+    <h1>🚨 避難経路マップ</h1>
+    <input id="location-input" type="text" placeholder="住所や地名を入力（例：清水駅）">
+    <button class="ctrl-btn btn-search">検索</button>
+    <button class="ctrl-btn btn-gps">📍 GPS</button>
+    <button id="click-btn" class="ctrl-btn btn-click" title="地図をクリックして出発地を指定">🖱️ 地図で指定</button>
+    <button class="ctrl-btn btn-route">🏃 最寄り避難所へ</button>
+    <select id="travel-mode">
+      <option value="foot">🚶 徒歩</option>
+      <option value="car">🚗 車</option>
+    </select>
+    <button id="ar-btn" class="ctrl-btn btn-ar" style="display:none">📷 ARナビ</button>
+  </div>
+
+  <div id="main">
+    <div id="map"></div>
+    <div id="step-panel">
+      <div id="step-panel-header">📋 経路の案内</div>
+      <div id="step-summary"></div>
+      <div id="step-list"></div>
+    </div>
+  </div>
+
+  <div id="status"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

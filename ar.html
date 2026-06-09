@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>AR避難ナビ</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; font-family: sans-serif; background: #000; }
+
+    /* locar の App が body に canvas を追加するので背景に固定する */
+    canvas { position: fixed !important; inset: 0; width: 100% !important; height: 100% !important; z-index: 0; }
+
+    /* ─── AR 開始オーバーレイ ─── */
+    #start-overlay {
+      position: fixed; inset: 0; z-index: 100;
+      background: rgba(0,0,0,0.80);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+      color: white; text-align: center; padding: 32px;
+    }
+    #start-overlay h2 { font-size: 20px; }
+    #start-overlay p  { font-size: 14px; opacity: 0.8; line-height: 1.8; }
+    #start-btn {
+      padding: 14px 44px; background: #7b1fa2; color: white;
+      border: none; border-radius: 28px; font-size: 18px; cursor: pointer;
+      box-shadow: 0 4px 16px rgba(123,31,162,0.5);
+    }
+    #start-btn:active { background: #4a148c; }
+
+    /* ─── 上部情報バー ─── */
+    #info-bar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+      background: rgba(0,0,0,0.60); color: white;
+      padding: 14px 16px 10px; text-align: center;
+      pointer-events: none;
+    }
+    #shelter-name  { font-size: 19px; font-weight: bold; letter-spacing: 0.02em; }
+    #distance-time { font-size: 14px; opacity: 0.9; margin-top: 5px; }
+
+    /* ─── 方向矢印 ─── */
+    #arrow-wrap {
+      position: fixed; top: 50%; left: 50%; z-index: 10;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    #arrow-svg {
+      width: 170px; height: 170px;
+      filter: drop-shadow(0 4px 16px rgba(0,0,0,0.55));
+      transition: transform 0.25s ease;
+    }
+
+    /* ─── 案内テキスト ─── */
+    #guide-text {
+      position: fixed; bottom: 110px; left: 50%; z-index: 10;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.65); color: white;
+      padding: 8px 22px; border-radius: 20px;
+      font-size: 14px; font-weight: bold;
+      white-space: nowrap; max-width: 90vw; text-align: center;
+      pointer-events: none;
+    }
+
+    /* ─── ボタン群 ─── */
+    #bottom-bar {
+      position: fixed; bottom: 24px; left: 0; right: 0; z-index: 10;
+      display: flex; justify-content: center; gap: 12px;
+    }
+    .bar-btn {
+      background: rgba(255,255,255,0.18); border: 2px solid rgba(255,255,255,0.8);
+      color: white; padding: 10px 24px; border-radius: 24px;
+      font-size: 15px; cursor: pointer; backdrop-filter: blur(4px);
+    }
+    .bar-btn:active { background: rgba(255,255,255,0.35); }
+
+    /* ─── エラー画面 ─── */
+    #error-screen {
+      position: fixed; inset: 0; z-index: 200;
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.85); color: white;
+      text-align: center; padding: 32px; gap: 16px;
+      pointer-events: auto;
+    }
+    #error-screen h2 { font-size: 20px; }
+    #error-screen p  { font-size: 14px; opacity: 0.8; line-height: 1.7; }
+    #error-screen button {
+      padding: 10px 28px; border: 2px solid white; background: transparent;
+      color: white; border-radius: 20px; font-size: 15px; cursor: pointer;
+    }
+
+    /* 到着時 */
+    .arrived #arrow-svg circle { fill: rgba(46,125,50,0.9) !important; }
+  </style>
+</head>
+<body>
+
+  <!-- AR 開始オーバーレイ（iOS の許可ダイアログのためユーザータップが必要） -->
+  <div id="start-overlay">
+    <h2>📷 AR避難ナビ</h2>
+    <p>カメラ・GPS・コンパスへのアクセスが必要です。<br>「AR開始」をタップして許可してください。</p>
+    <button id="start-btn">AR 開始</button>
+    <button class="bar-btn" id="back-btn-start" style="margin-top:8px">← 地図に戻る</button>
+  </div>
+
+  <!-- 上部情報バー -->
+  <div id="info-bar">
+    <div id="shelter-name">目的地を読み込み中...</div>
+    <div id="distance-time"></div>
+  </div>
+
+  <!-- 2D 方向矢印オーバーレイ -->
+  <div id="arrow-wrap">
+    <svg id="arrow-svg" viewBox="0 0 170 170" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="85" cy="85" r="80" fill="rgba(229,57,53,0.88)" stroke="white" stroke-width="4"/>
+      <polygon points="85,22 118,100 85,82 52,100" fill="white"/>
+      <rect x="75" y="82" width="20" height="40" rx="4" fill="white"/>
+    </svg>
+  </div>
+
+  <!-- 案内テキスト -->
+  <div id="guide-text">「AR 開始」をタップしてください</div>
+
+  <!-- ボタン群 -->
+  <div id="bottom-bar">
+    <button class="bar-btn" id="back-btn">← 地図に戻る</button>
+    <button class="bar-btn" id="compass-btn">🧭 コンパス許可</button>
+  </div>
+
+  <!-- エラー画面 -->
+  <div id="error-screen">
+    <h2>⚠️ 初期化エラー</h2>
+    <p>カメラまたは位置情報の許可を確認してください。<br>許可後、ページを再読み込みしてください。</p>
+    <button id="reload-btn">再読み込み</button>
+    <button id="back-btn-err">地図に戻る</button>
+  </div>
+
+  <script type="module" src="/src/ar.js"></script>
+</body>
+</html>
